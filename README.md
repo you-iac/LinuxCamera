@@ -21,6 +21,7 @@
 
 ## 项目资料
 
-- [四阶段学习计划](learning-plan.md)
-- [Linux usbfs 相机异步采集一页图解](doc/Linux_usbfs_相机异步采集_一页图解.pdf)
+- [四阶段学习计划](doc/learning-plan.md)
+- [阶段一实验：ToupTek USB 枚举、RAW12 取帧与 poll 跟踪](doc/ToupTek/01-usb-raw-capture.md)
+- [Linux usbfs 相机异步采集一页图解](doc/ToupTek/Linux_usbfs_相机异步采集_一页图解.pdf)
 - [项目背景与相机选型讨论](https://chatgpt.com/share/6b0d370e-8c84-83ea-8435-c5046cdc234e)
