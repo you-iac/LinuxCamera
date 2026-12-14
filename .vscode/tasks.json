@@ -1,0 +1,38 @@
+{
+    "tasks": [
+        {
+            "type": "process",
+            "label": "配置 CMake（Debug）",
+            "command": "cmake",
+            "args": [
+                "-S", ".",
+                "-B", "build/cmake-debug",
+                "-G", "Unix Makefiles",
+                "-DCMAKE_BUILD_TYPE=Debug"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "type": "process",
+            "label": "构建 swir_capture（CMake Debug）",
+            "command": "cmake",
+            "args": [
+                "--build", "build/cmake-debug",
+                "--target", "swir_capture"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": "配置 CMake（Debug）",
+            "problemMatcher": ["$gcc"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        }
+    ],
+    "version": "2.0.0"
+}

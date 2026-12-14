@@ -42,18 +42,20 @@ other::r--
 
 虚拟机已经有 `g++`、`strace` 和 Python 3。官方 ToupCamSDK 2026-05-19 的头文件、Linux x64 动态库和手册已放在 `~/.local/opt/toupcam-20260519`。换环境时从[厂商下载中心](https://www.touptekphotonics.com.cn/download/?category=SDK)下载 ToupCamSDK，按压缩包中的目录结构解压。x86_64 用 `linux/x64`，基于 glibc 的 ARM64 用 `linux/arm64/glibc`，可先用 `uname -m` 和 `file` 核对。
 
+构建还需要 CMake 3.16 或更高版本和 Make。Ubuntu 缺少这些工具时，可执行 `sudo apt install cmake make`。用 VS Code 打开项目根目录，按 `Ctrl+Shift+B` 构建调试版。在「运行和调试」选择 **SWIR 单帧采集（GDB）** 并按 `F5`，程序会在 `main()` 停下。
+
+在终端可按以下命令构建用于后续实验的 Release 版本。
+
 ```bash
 cd ~/workspace/LinuxCamera
-SDK="$HOME/.local/opt/toupcam-20260519"
-SDK_LIB="$SDK/linux/x64"
-mkdir -p build
-g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
-    -I"$SDK/inc" src/ToupTek/swir_capture.cpp \
-    -L"$SDK_LIB" -Wl,-rpath,"$SDK_LIB" -ltoupcam -o build/swir_capture
+cmake -S . -B build -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target swir_capture
 
 ./build/swir_capture list
 ./build/swir_capture capture 1 captures
 ```
+
+SDK 解压到其他位置时，在首次配置命令末尾加 `-DTOUPCAM_SDK_ROOT=/实际路径`。VS Code 使用 `build/cmake-debug`，同样可先对该目录配置一次 SDK 路径，后续构建会读取缓存。
 
 每次采集会输出一个新的 `saved=captures/run-…`。该目录内，`frame.raw` 保留最后一帧的 SDK 输出字节，`frame.txt` 记录分辨率、像素格式、有效位深、容器位宽、字节序、行步幅及测量结果。
 
@@ -147,11 +149,10 @@ sequenceDiagram
 
 | 命令或选项 | 用途 |
 | --- | --- |
-| `cd`、`SDK`、`SDK_LIB`、`mkdir -p build` | 进入项目，用变量指明 SDK 根目录和库目录，再准备输出目录。`uname -m` 查看系统架构，`file` 可查看 `.so` 的目标架构。 |
-| `-std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror` | 使用 C++17 和 `-O2` 优化。`-Wall`、`-Wextra`、`-Wpedantic` 开启常见及标准兼容性警告，`-Werror` 将警告作为构建错误。 |
-| `-I"$SDK/inc"` | 编译时从 SDK 的 `inc` 目录查找 `toupcam.h`。 |
-| `-L"$SDK_LIB"`、`-ltoupcam`、`-Wl,-rpath,"$SDK_LIB"` | 链接时在 `SDK_LIB` 查找 `libtoupcam.so`。`-Wl,-rpath` 把该路径交给链接器，写进程序供运行时定位动态库。 |
-| `-o build/swir_capture` | 指定生成的可执行文件。 |
+| `cmake -S . -B build -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release` | 从当前目录读取项目配置，用 Make 生成 Release 构建规则。配置时核对 SDK 的头文件和目标架构的动态库。 |
+| `cmake --build build --target swir_capture` | 构建 `build/swir_capture`。CMake 为目标添加 `toupcam.h` 的搜索目录、`libtoupcam.so` 的链接依赖和运行时加载 SDK 的库搜索路径。 |
+| `-DTOUPCAM_SDK_ROOT=/实际路径` | 指定包含 `inc` 和 `linux` 的 SDK 根目录。`uname -m` 查看运行环境的架构，`file` 可查看 SDK 动态库的架构。 |
+| `Ctrl+Shift+B`、`F5` | VS Code 使用 `build/cmake-debug` 构建 Debug 版本。按 F5 会先构建，再以 `capture 1 captures` 启动 GDB 调试。 |
 | `swir_capture list`、`swir_capture capture 1 captures` | `list` 用 SDK 枚举并显示型号。`capture` 对目标型号采一帧，将 `captures` 用作输出目录的上一级。 |
 | `ls -td`、`head -n 1`、`cat` | 按目录修改时间从新到旧排列，取第一个结果，再显示该次采集的元数据。 |
 | `python3 - "$run"` | 从标准输入读取随命令提供的脚本，将采集目录作为参数传入。 |
