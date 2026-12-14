@@ -57,7 +57,7 @@ cmake --build build --target swir_capture
 
 SDK 解压到其他位置时，在首次配置命令末尾加 `-DTOUPCAM_SDK_ROOT=/实际路径`。VS Code 使用 `build/cmake-debug`，同样可先对该目录配置一次 SDK 路径，后续构建会读取缓存。
 
-每次采集会输出一个新的 `saved=captures/run-…`。该目录内，`frame.raw` 保留最后一帧的 SDK 输出字节，`frame.txt` 记录分辨率、像素格式、有效位深、容器位宽、字节序、行步幅及测量结果。
+`list` 逐台显示相机名称和型号。采集时，终端会用 `[info]` 逐步显示目录准备、相机配置、收帧和写盘结果。每次采集会输出一个新的 `saved=captures/run-…`。该目录内，`frame.raw` 保留最后一帧的 SDK 输出字节，`frame.txt` 记录分辨率、像素格式、有效位深、容器位宽、字节序、行步幅及测量结果。
 
 ```bash
 run=$(ls -td captures/run-*/ | head -n 1)
@@ -171,7 +171,7 @@ Python 从 `frame.txt` 读尺寸、步幅和像素位深。校验每行占 `widt
 
 ### 对应第 4 节 · 测量输出
 
-`swir_capture capture 60 captures` 收到 60 帧后退出，写盘在采集计时之外，输出文件保存最后一帧。
+`swir_capture capture 60 captures` 收到 60 帧后退出，输出文件保存最后一帧。帧间的 `[info]` 输出开销计入测量，末帧提示和写盘发生在计时结束后。
 
 | 字段 | 测量口径 |
 | --- | --- |
