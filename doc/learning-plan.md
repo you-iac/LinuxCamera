@@ -22,7 +22,7 @@
 
 - 从 [ToupTek 实验 01](ToupTek/01-usb-raw-capture.md) 开始。先在 VMware 里复现枚举、RAW12 取帧和 `poll` 轨迹，再把相同测量口径带到 ROCK Pi。
 - [x] 在 VMware 中完成 SWIR 相机枚举、RAW12 单帧落盘与像素校验，捕获 usbfs `poll` 和 URB 提交、回收轨迹。
-- [ ] 追踪 ToupTek SDK 取帧流程，确认 `poll` 的就绪语义及缓冲区归属。
+- [x] 追踪 ToupTek SDK 取帧流程，确认 usbfs 的 `POLLOUT` 表示可回收已完成的请求，应用持有 `WaitImageV4` 的目标帧缓冲。见[实验 01 的命令与代码解读](ToupTek/01-usb-raw-capture.md#命令与代码解读)。
 - [ ] 使用 `lsusb`、`udevadm`、`strace` 等工具梳理 USB 相机及滤光轮接口。
 - [ ] 测试实际帧率、CPU 占用、吞吐量与内存复制开销。
 
