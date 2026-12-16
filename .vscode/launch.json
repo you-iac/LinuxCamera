@@ -2,16 +2,20 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "SWIR 单帧采集（GDB）",
+            "name": "SWIR 选择运行参数（GDB）",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/cmake-debug/swir_capture",
-            "args": ["capture", "1", "captures"],
             "cwd": "${workspaceFolder}",
             "stopAtEntry": true,
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb",
             "setupCommands": [
+                {
+                    "description": "由 GDB 将选中的预设拆分为独立的命令行参数",
+                    "text": "-exec-arguments ${input:swirArgs}",
+                    "ignoreFailures": false
+                },
                 {
                     "text": "-enable-pretty-printing",
                     "ignoreFailures": true
@@ -19,6 +23,23 @@
             ],
             "externalConsole": false,
             "preLaunchTask": "构建 swir_capture（CMake Debug）"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "swirArgs",
+            "type": "pickString",
+            "description": "请选择运行参数（曝光时间单位为微秒）",
+            "options": [
+                { "label": "1. 连续采集 100 ms", "value": "capture 60 captures --exposure 100000" },
+                { "label": "2. 单帧调试 100 ms", "value": "capture 1 captures --exposure 100000" },
+                { "label": "3. 连续采集 10 ms", "value": "capture 60 captures --exposure 10000" },
+                { "label": "4. 连续采集 50 ms", "value": "capture 60 captures --exposure 50000" },
+                { "label": "5. 连续采集，自动曝光", "value": "capture 60 captures --auto-exposure" },
+                { "label": "6. 单帧调试，沿用当前曝光", "value": "capture 1 captures" },
+                { "label": "7. 查询曝光范围与当前设置", "value": "info" },
+                { "label": "8. 枚举相机", "value": "list" }
+            ]
         }
     ]
 }
