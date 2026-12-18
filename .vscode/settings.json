@@ -1,3 +1,8 @@
 {
-    "C_Cpp.debugShortcut": false
+    "C_Cpp.debugShortcut": false,
+    "C_Cpp.default.cppStandard": "c++17",
+    "C_Cpp.default.includePath": [
+        "${workspaceFolder}/src/**",
+        "${env:HOME}/.local/opt/toupcam-20260519/inc"
+    ]
 }

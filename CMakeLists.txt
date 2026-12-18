@@ -36,3 +36,12 @@ set_target_properties(swir_capture PROPERTIES
 target_include_directories(swir_capture PRIVATE "${toupcam_include_dir}")
 target_link_libraries(swir_capture PRIVATE "${toupcam_library}")
 target_compile_options(swir_capture PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+
+add_executable(mian
+    src/ToupTek/mian.cpp
+)
+target_include_directories(mian PRIVATE "${toupcam_include_dir}")
+target_link_libraries(mian PRIVATE "${toupcam_library}")
+target_compile_options(mian PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(mian PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ToupTek/common")
