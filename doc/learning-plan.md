@@ -26,7 +26,9 @@
 - [ ] 使用 `lsusb`、`udevadm`、`strace` 等工具梳理 USB 相机及滤光轮接口。
 - [x] 在 VMware 中完成 [ToupTek 实验 02](ToupTek/02-exposure-continuous-capture.md)，验证曝光控制、连续取帧、灰度映射，实测帧率、进程 CPU 占用与吞吐量。
 - [x] 在 ROCK Pi 4 Plus（RK3399）上[复测采集性能](ToupTek/02-exposure-continuous-capture.md#7-rock-pi-实机复测)，与 VMware 对照帧率、进程 CPU 占用、吞吐量和帧序号。
-- [ ] 单独测量内存复制开销。
+- **[实验 03 · 高速采集、内存复制与生产者消费者队列](03-capture-and-queues.md)**。用两种相机分别验证应用缓冲和驱动缓冲何时可以复用。
+  - [ ] [第一步 · ToupTek 应用层](03-capture-and-queues.md#第一步-touptek-应用层)。使用真实 ToupTek 相机，由主线程连续采集并测量整帧复制开销，再由主线程生产、一个子线程消费，验证缓冲池和有界队列。把帧描述、交接与归还约定独立于 SDK。
+  - [ ] [第二步 · IMX307 驱动缓冲队列](03-capture-and-queues.md#第二步-imx307-驱动缓冲队列)。接入 V4L2，复用第一步的采集循环、统计、复制和消费队列。将采集循环移入独立的用户空间线程，对照复制后立即归还和跨线程借用后归还。
 
 ### 阶段验收
 

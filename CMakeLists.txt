@@ -1,6 +1,27 @@
 cmake_minimum_required(VERSION 3.16)
 project(LinuxCamera LANGUAGES CXX)
 
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(camera_frame_test tests/camera_frame.cpp)
+    target_compile_features(camera_frame_test PRIVATE cxx_std_17)
+    target_include_directories(camera_frame_test PRIVATE src)
+    add_test(NAME camera_frame COMMAND camera_frame_test)
+
+    # 用模拟相机验证同一个采集函数，无需厂商头文件和动态库。
+    add_executable(camera_entry_test tests/camera_entry.cpp src/mian.cpp)
+    target_compile_definitions(camera_entry_test PRIVATE CAMERA_CAPTURE_TEST)
+    target_compile_features(camera_entry_test PRIVATE cxx_std_17)
+    target_include_directories(camera_entry_test PRIVATE src)
+    add_test(NAME camera_entry COMMAND camera_entry_test)
+    set_tests_properties(camera_entry PROPERTIES
+        PASS_REGULAR_EXPRESSION "帧序号：99" FAIL_REGULAR_EXPRESSION "采集失败")
+endif()
+
+option(BUILD_TOUPTEK "Build the ToupCamSDK examples" ON)
+if(NOT BUILD_TOUPTEK)
+    return()
+endif()
 
 #设置SK库根目录 并且其名称为 TOUPCAM_SDK_ROOT
 set(TOUPCAM_SDK_ROOT "$ENV{HOME}/.local/opt/toupcam-20260519" CACHE PATH
@@ -25,6 +46,14 @@ if(NOT EXISTS "${toupcam_include_dir}/toupcam.h" OR NOT EXISTS "${toupcam_librar
 endif()
 
 
+if(BUILD_TESTING)
+    # 测试提供模拟 SDK 函数，只使用厂商头文件，不打开真实相机。
+    add_executable(swir_exposure_test tests/swir_exposure.cpp)
+    target_compile_features(swir_exposure_test PRIVATE cxx_std_17)
+    target_include_directories(swir_exposure_test PRIVATE src "${toupcam_include_dir}")
+    add_test(NAME swir_exposure COMMAND swir_exposure_test)
+endif()
+
 add_executable(swir_capture
     src/ToupTek/swir_capture.cpp
 )
@@ -38,10 +67,8 @@ target_link_libraries(swir_capture PRIVATE "${toupcam_library}")
 target_compile_options(swir_capture PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
 
-add_executable(mian
-    src/ToupTek/mian.cpp
-)
+add_executable(mian src/mian.cpp)
+target_compile_features(mian PRIVATE cxx_std_17)
 target_include_directories(mian PRIVATE "${toupcam_include_dir}")
 target_link_libraries(mian PRIVATE "${toupcam_library}")
 target_compile_options(mian PRIVATE -Wall -Wextra -Wpedantic)
-target_include_directories(mian PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ToupTek/common")

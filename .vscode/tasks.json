@@ -17,6 +17,21 @@
         },
         {
             "type": "process",
+            "label": "构建 mian（CMake Debug）",
+            "command": "cmake",
+            "args": [
+                "--build", "build/cmake-debug",
+                "--target", "mian"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": "配置 CMake（Debug）",
+            "problemMatcher": ["$gcc"],
+            "group": "build"
+        },
+        {
+            "type": "process",
             "label": "构建 swir_capture（CMake Debug）",
             "command": "cmake",
             "args": [

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../ICamera.h"
 #include "toupcam.h"
 
 #include <chrono>
@@ -54,39 +55,24 @@ inline ToupcamDeviceV2 select_device(const std::vector<ToupcamDeviceV2>& devices
     return *target;
 }
 
-struct ExposureRange {
-    unsigned min_us, max_us, default_us;
-};
-
-// SDK 约定的模式值。查询时保留单次自动模式，以便关闭前恢复。
-enum class ExposureMode { Manual = 0, Auto = 1, Once = 2 };
-
-// 单通道非打包 RAW12。调用者保存图像时应同时保留此布局，避免把 16 位容器当作有效位深。
-struct FrameFormat {
-    unsigned width, height;
-    unsigned fourcc, valid_bits;
-    unsigned pixel_format = TOUPCAM_PIXELFORMAT_RAW12;
-    unsigned storage_bits = 16;
-
-    // WaitImageV4 使用 rowPitch=-1，每行没有额外填充。
-    std::size_t stride_bytes() const { return std::size_t{width} * sizeof(std::uint16_t); }
-    std::size_t frame_bytes() const { return stride_bytes() * height; }
-};
-
-// 像素由调用者持有。这里仅返回接收时刻和 SDK 标记为有效的帧信息。
-struct FrameInfo {
-    std::chrono::steady_clock::time_point arrival;
-    std::optional<unsigned> sequence;
-    std::optional<std::uint64_t> sdk_timestamp_us;
-    std::optional<unsigned> exposure_us;
+// 数值与 Toupcam_get_AutoExpoEnable 返回的模式一致，便于记录和恢复原设置。
+enum class ExposureMode {
+    Manual = 0, // 手动曝光，由应用指定曝光时间。
+    Auto = 1,   // 连续自动曝光，相机持续调整曝光。
+    Once = 2    // 单次自动曝光，相机执行一次自动曝光调节。
 };
 
 // 单线程拉取。实验决定取多少帧、是否复制和写盘，Camera 不创建工作线程或保存帧队列。
-// 用法：Camera camera; 或 Camera camera(device); → configure_raw12() → make_buffer() → start()
-//       → 每次 wait_frame(pixels, timeout_ms) 获取一帧 → stop() → close()。
-class Camera {
+// configure_raw12() 后可通过 ICamera 取帧，也可用 make_buffer()/wait_frame() 自管接收内存。
+class Camera : public ICamera {
 public:
-    // 无需传入缓冲区。SDK 填充最多 TOUPCAM_MAX 条记录，调用者用 devices.size() 取数量。
+    // 默认关注低三位（0x07）。v3.flag 由 SDK 按相机型号和本帧实际情况返回。
+    static constexpr unsigned frame_info_mask = TOUPCAM_FRAMEINFO_FLAG_SEQ |
+                                                TOUPCAM_FRAMEINFO_FLAG_TIMESTAMP |
+                                                TOUPCAM_FRAMEINFO_FLAG_EXPOTIME;
+
+    // 枚举不依赖已打开的相机，可在构造前调用 swir::Camera::enumerate_devices()。
+    // SDK 填充最多 TOUPCAM_MAX 条记录，调用者用 devices.size() 取数量。
     // 未发现相机时返回空列表，由各实验决定是否退出或重新枚举。
     static std::vector<ToupcamDeviceV2> enumerate_devices() {
         std::cerr << "[info] 准备枚举相机。\n";
@@ -115,7 +101,7 @@ public:
     Camera& operator=(const Camera&) = delete;
 
     // 正常路径显式 close() 可收到停流或恢复曝光的错误。异常路径保留最初的异常。
-    ~Camera() {
+    ~Camera() override {
         try {
             close();
         } catch (const std::exception& error) {
@@ -157,7 +143,7 @@ public:
         return value;
     }
 
-    // 不调用设置函数就沿用当前曝光。可在采集中切换曝光，回读值不代表某帧已生效。
+    // 显式指定手动曝光后，启动或重启采集都保留该设置。
     void set_manual_exposure(unsigned time_us) {
         const auto range = exposure_range();
         if (time_us < range.min_us || time_us > range.max_us)
@@ -165,11 +151,13 @@ public:
         set_mode(ExposureMode::Manual);
         check(Toupcam_put_ExpoTime(handle(), time_us), "Toupcam_put_ExpoTime");
         const auto setting = exposure_setting_us();
+        exposure_configured_ = true;
         std::cerr << "[info] 手动曝光请求 " << time_us << " 微秒，回读 " << setting << " 微秒。\n";
     }
 
     void set_auto_exposure() {
         set_mode(ExposureMode::Auto);
+        exposure_configured_ = true;
         std::cerr << "[info] 已启用连续自动曝光。\n";
     }
 
@@ -194,6 +182,7 @@ public:
     FrameFormat configure_raw12() {
         require_stopped();
         format_.reset();
+        receive_buffer_.reset();
         const auto h = handle();
         check(Toupcam_put_Option(h, TOUPCAM_OPTION_TRIGGER, 0), "Toupcam_put_Option(TRIGGER)");
         std::cerr << "[info] 已设置连续采集。\n";
@@ -213,30 +202,35 @@ public:
             throw std::runtime_error("请检查相机格式，要求单通道 YYYY、12 位有效数据和正的宽高");
         if (static_cast<std::size_t>(width) > std::vector<std::uint16_t>().max_size() / height)
             throw std::length_error("图像尺寸超出帧缓冲容量");
-        format_ = FrameFormat{static_cast<unsigned>(width), static_cast<unsigned>(height), fourcc, bits};
+        // 此处已确认非打包 RAW12，WaitImageV4 使用 rowPitch=-1，每行无额外填充。
+        const auto stride = static_cast<std::size_t>(width) * sizeof(std::uint16_t);
+        format_ = FrameFormat{static_cast<unsigned>(width), static_cast<unsigned>(height),
+                              fourcc, PixelFormat::Mono12In16, bits, 16, stride, stride * height};
         std::cerr << "[info] SDK 已确认单通道 YYYY，" << width << " × " << height
                   << "，有效位深 " << bits << " 位，每行 " << format_->stride_bytes() << " 字节。\n";
         return *format_;
     }
 
     // 查询已确认的布局。返回副本，关闭相机后调用者仍可用它解释像素。
-    FrameFormat format() const {
-        if (!format_) throw std::logic_error("请先打开相机并调用 configure_raw12()");
-        return *format_;
-    }
+    FrameFormat format() const override { return configured_format(); }
 
     // 在循环外分配一次。调用者也可以准备多块同样大小的缓冲轮换使用。
     std::vector<std::uint16_t> make_buffer() const {
-        const auto layout = format();
+        const auto& layout = configured_format();
         std::vector<std::uint16_t> pixels(layout.frame_bytes() / sizeof(std::uint16_t));
         std::cerr << "[info] 已分配帧缓冲 " << layout.frame_bytes() << " 字节。\n";
         return pixels;
     }
 
     // 空回调表示由调用者主动等待图像。启动成功后才修改 streaming_。
-    void start() {
+    void start() override {
         require_stopped();
         if (!format_) throw std::logic_error("启动前请先调用 configure_raw12()");
+        // 在启动前最后决定默认值，允许调用者在配置 RAW12 前后指定曝光。
+        if (!exposure_configured_) {
+            std::cerr << "[info] 未指定曝光，准备启用连续自动曝光。\n";
+            set_auto_exposure();
+        }
         check(Toupcam_StartPullModeWithCallback(handle(), nullptr, nullptr),
               "Toupcam_StartPullModeWithCallback");
         streaming_ = true;
@@ -244,11 +238,22 @@ public:
         std::cerr << "[info] 已启动拉取模式。\n";
     }
 
+    // 上一帧已释放时复用同一块接收内存。仍有消费者持帧时改用新缓冲，避免覆盖。
+    Frame acquire(unsigned timeout_ms) override {
+        if (!streaming_) throw std::logic_error("请先调用 start() 再取帧");
+        if (!receive_buffer_ || receive_buffer_.use_count() != 1)
+            receive_buffer_ = std::make_shared<std::vector<std::uint16_t>>(make_buffer());
+        const auto info = wait_frame(*receive_buffer_, timeout_ms);
+        // 建议断点：观察 pixels.data 和 pixels.bytes_used，视图与接收缓冲共用地址。
+        const auto pixels = view_of(*receive_buffer_);
+        return Frame(info, pixels, configured_format().buffer_bytes, receive_buffer_);
+    }
+
     // 只取一帧。timeout_ms 为 0 时立即尝试读取。性能实验可关闭逐帧日志。
     // 再次传入同一 pixels 会覆盖上一帧，异步处理时须先交接缓冲区所有权或复制。
     FrameInfo wait_frame(std::vector<std::uint16_t>& pixels, unsigned timeout_ms, bool log_frame = true) {
         if (!streaming_) throw std::logic_error("请先调用 start() 再取帧");
-        const auto layout = format();
+        const auto& layout = configured_format();
         if (pixels.size() != layout.frame_bytes() / sizeof(std::uint16_t))
             throw std::invalid_argument("帧缓冲大小不匹配，请按当前格式重新分配");
         if (log_frame)
@@ -263,18 +268,31 @@ public:
         const auto& v3 = info.v3;
         if (v3.width != layout.width || v3.height != layout.height)
             throw std::runtime_error("Toupcam_WaitImageV4 返回的尺寸与 Toupcam_get_FinalSize 不一致");
-        if (v3.flag & TOUPCAM_FRAMEINFO_FLAG_SEQ) frame.sequence = v3.seq;
-        if (v3.flag & TOUPCAM_FRAMEINFO_FLAG_TIMESTAMP) frame.sdk_timestamp_us = v3.timestamp;
-        if (v3.flag & TOUPCAM_FRAMEINFO_FLAG_EXPOTIME) frame.exposure_us = v3.expotime;
+        // 建议断点：比较 v3.flag 和 valid。返回 3 时即使 expotime 非零也不能当作帧曝光。
+        const unsigned valid = v3.flag & frame_info_mask;
+        if (valid & TOUPCAM_FRAMEINFO_FLAG_SEQ) frame.sequence = v3.seq;
+        if (valid & TOUPCAM_FRAMEINFO_FLAG_TIMESTAMP) frame.device_timestamp_us = v3.timestamp;
+        if (valid & TOUPCAM_FRAMEINFO_FLAG_EXPOTIME) {
+            frame.exposure_us = v3.expotime;
+        } else {
+            // 当前设置可能已在排队期间变化，与帧自身携带的曝光分开记录。
+            frame.exposure_setting_us = try_exposure_setting_us();
+        }
         ++received_;
-        if (log_frame)
-            std::cerr << "[info] 已收到第 " << received_ << " 帧，" << v3.width << " × " << v3.height
+        if (log_frame) {
+            std::cerr << "[info] 已收到第 " << received_ << " 帧，SDK flag=" << v3.flag << "，";
+            if (frame.sequence) std::cerr << "SDK 序号 " << *frame.sequence;
+            else std::cerr << "SDK 未提供序号，跳过序号比较并继续";
+            if (!frame.device_timestamp_us) std::cerr << "，无设备时间戳";
+            if (!frame.exposure_us) std::cerr << "，无帧曝光";
+            std::cerr << "，" << v3.width << " × " << v3.height
                       << "，" << layout.frame_bytes() << " 字节。\n";
+        }
         return frame;
     }
 
     // 停流后保留配置，允许再次 start()。失败时保留状态，便于调用者重试。
-    void stop() {
+    void stop() override {
         if (!streaming_) return;
         check(Toupcam_Stop(handle()), "Toupcam_Stop");
         streaming_ = false;
@@ -289,20 +307,28 @@ public:
         if (*original_mode_ == ExposureMode::Manual)
             check(Toupcam_put_ExpoTime(handle(), original_us_), "restore Toupcam_put_ExpoTime");
         original_mode_.reset();
+        exposure_configured_ = false;
         std::cerr << "[info] 已恢复原曝光设置。\n";
     }
 
     // 可以重复关闭。Toupcam_Close 返回 void，reset 后句柄失效，调用者的像素仍可读。
-    void close() {
+    void close() override {
         if (!is_open()) return;
         stop();
         restore_exposure();
         camera_.reset();
+        receive_buffer_.reset();
         format_.reset();
         std::cerr << "[info] 已释放 SDK 相机句柄。\n";
     }
 
 private:
+    // 采集中不允许重新配置，内部直接引用已确认的布局，避免每帧复制。
+    const FrameFormat& configured_format() const {
+        if (!format_) throw std::logic_error("请先打开相机并调用 configure_raw12()");
+        return *format_;
+    }
+
     // 按值返回设备记录，避免引用局部列表中的元素。没有设备时不调用 Toupcam_Open。
     static ToupcamDeviceV2 first_device() {
         const auto devices = enumerate_devices();
@@ -330,6 +356,8 @@ private:
         }
         check(Toupcam_put_AutoExpoEnable(handle(), static_cast<int>(requested)), "Toupcam_put_AutoExpoEnable");
         original_mode_ = previous;
+        // 原模式用于关闭时恢复。新配置需等模式和曝光设置均成功后才算完成。
+        exposure_configured_ = false;
         if (exposure_mode() != requested) throw std::runtime_error("曝光模式回读与请求不一致");
     }
 
@@ -337,6 +365,8 @@ private:
     bool streaming_ = false;
     std::uint64_t received_ = 0; // 本轮成功交给调用者的帧数，与 SDK 的帧序号独立。
     std::optional<FrameFormat> format_;
+    std::shared_ptr<std::vector<std::uint16_t>> receive_buffer_;
+    bool exposure_configured_ = false;
     std::optional<ExposureMode> original_mode_;
     unsigned original_us_ = 0;
 };
