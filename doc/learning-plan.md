@@ -89,6 +89,7 @@
 
 ### 项目实践
 
+- [实验 04 · 图像编解码与 GStreamer 预览基础](04-gstreamer-preview.md)。先用历史 SWIR 图像和模拟视频源做 JPEG 与队列实验，再接入相机。
 - [ ] 阅读之前 AI 生成的 HTTP/MJPEG 预览代码，确认实际采集与请求机制。
 - [ ] 使用现有相机 SDK 作为数据源，接入 GStreamer 或复用公司已有媒体管线。
 - [ ] 完善实时预览，与 OptTrace Link 媒体面或现有上位机联调。
